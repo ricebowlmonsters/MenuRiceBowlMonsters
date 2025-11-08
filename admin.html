@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin - Kelola Menu</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-4xl">
+        <h1 class="text-3xl font-bold mb-6">Admin - Kelola Menu</h1>
+        
+        <!-- Add Sample Menu Button -->
+        <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
+            <h2 class="text-lg font-semibold mb-2">Quick Setup</h2>
+            <p class="text-gray-600 mb-4">Tambahkan 10 menu contoh untuk demo aplikasi</p>
+            <button onclick="addSampleMenu()" class="bg-blue-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-blue-700 transition">
+                Tambah Menu Contoh
+            </button>
+        </div>
+
+        <!-- Add New Menu Form -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-xl font-bold mb-4">Tambah Menu Baru</h2>
+            <form id="addMenuForm" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Nama Menu</label>
+                    <input type="text" id="menuName" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Harga (Rp)</label>
+                    <input type="number" id="menuPrice" required min="0" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Kategori</label>
+                    <select id="menuCategory" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                        <option value="Makanan">Makanan</option>
+                        <option value="Minuman">Minuman</option>
+                        <option value="Camilan">Camilan</option>
+                        <option value="Paket">Paket</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Deskripsi</label>
+                    <textarea id="menuDescription" rows="3" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"></textarea>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">URL Gambar (opsional)</label>
+                    <input type="url" id="menuImage" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent" placeholder="https://example.com/image.jpg">
+                </div>
+                <button type="submit" class="w-full bg-green-600 text-white py-2 rounded-lg font-semibold hover:bg-green-700 transition">
+                    Tambah Menu
+                </button>
+            </form>
+        </div>
+
+        <!-- Menu List -->
+        <div class="bg-white rounded-lg shadow-md p-6">
+            <h2 class="text-xl font-bold mb-4">Daftar Menu</h2>
+            <div id="menuList" class="space-y-4">
+                <div class="text-center py-8 text-gray-500">
+                    Memuat menu...
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Firebase Configuration - SAMA DENGAN app.html
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_AUTH_DOMAIN",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_STORAGE_BUCKET",
+            messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+
+        // Initialize Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+
+        // Format currency
+        function formatCurrency(amount) {
+            return new Intl.NumberFormat('id-ID', {
+                style: 'currency',
+                currency: 'IDR',
+                minimumFractionDigits: 0
+            }).format(amount);
+        }
+
+        // Add sample menu
+        async function addSampleMenu() {
+            const sampleMenus = [
+                {
+                    name: "Nasi Goreng Spesial",
+                    price: 25000,
+                    category: "Makanan",
+                    description: "Nasi goreng dengan telur, ayam, dan kerupuk",
+                    image: "https://images.unsplash.com/photo-1585937421612-70a008356fbe?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Mie Ayam Bakso",
+                    price: 20000,
+                    category: "Makanan",
+                    description: "Mie ayam dengan bakso sapi dan pangsit",
+                    image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Gado-gado",
+                    price: 15000,
+                    category: "Makanan",
+                    description: "Sayuran segar dengan bumbu kacang khas",
+                    image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Sate Ayam (10 tusuk)",
+                    price: 30000,
+                    category: "Makanan",
+                    description: "Sate ayam dengan bumbu kacang dan lontong",
+                    image: "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Rendang",
+                    price: 35000,
+                    category: "Makanan",
+                    description: "Daging sapi rendang dengan nasi putih",
+                    image: "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Es Teh Manis",
+                    price: 5000,
+                    category: "Minuman",
+                    description: "Es teh manis segar",
+                    image: "https://images.unsplash.com/photo-1556679343-c7306c1976bc?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Es Jeruk",
+                    price: 6000,
+                    category: "Minuman",
+                    description: "Es jeruk peras segar",
+                    image: "https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Jus Alpukat",
+                    price: 12000,
+                    category: "Minuman",
+                    description: "Jus alpukat dengan susu dan coklat",
+                    image: "https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Capcay",
+                    price: 22000,
+                    category: "Makanan",
+                    description: "Capcay dengan berbagai sayuran dan seafood",
+                    image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Soto Ayam",
+                    price: 18000,
+                    category: "Makanan",
+                    description: "Soto ayam dengan nasi putih dan kerupuk",
+                    image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Paket Hemat A",
+                    price: 45000,
+                    category: "Paket",
+                    description: "Nasi Goreng Spesial + Es Teh Manis. Lebih hemat!",
+                    image: "https://images.unsplash.com/photo-1565895405138-6c3a1555da6a?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Paket Keluarga",
+                    price: 100000,
+                    category: "Paket",
+                    description: "2 Mie Ayam, 1 Sate Ayam, 2 Es Jeruk. Cocok untuk bersama.",
+                    image: "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Paket Kenyang",
+                    price: 55000,
+                    category: "Paket",
+                    description: "Nasi, Rendang, Perkedel, dan Es Jeruk.",
+                    image: "https://images.unsplash.com/photo-1560781290-7dc94c0f8f4f?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Paket Berdua",
+                    price: 60000,
+                    category: "Paket",
+                    description: "2 Nasi, 2 Ayam Goreng, dan 2 Es Teh Manis.",
+                    image: "https://images.unsplash.com/photo-1562967914-608f82629710?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Paket Seafood",
+                    price: 65000,
+                    category: "Paket",
+                    description: "Nasi, Cumi Goreng, Udang Bakar, dan Sambal.",
+                    image: "https://images.unsplash.com/photo-1559732118-9241b6c3b2b5?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Paket Vegetarian",
+                    price: 35000,
+                    category: "Paket",
+                    description: "Gado-gado, Tahu & Tempe bacem, dan Jus Alpukat.",
+                    image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Paket Sarapan Pagi",
+                    price: 25000,
+                    category: "Paket",
+                    description: "Soto Ayam Lamongan dan Teh Hangat.",
+                    image: "https://images.unsplash.com/photo-1582515072029-f0a39e43a99e?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Paket Makan Siang",
+                    price: 38000,
+                    category: "Paket",
+                    description: "Nasi, Capcay, Ayam Asam Manis, dan Es Teh.",
+                    image: "https://images.unsplash.com/photo-1547573882-84915620e822?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Paket Sate Komplit",
+                    price: 40000,
+                    category: "Paket",
+                    description: "Sate Ayam 10 tusuk, Lontong, dan Es Jeruk.",
+                    image: "https://images.unsplash.com/photo-1629828822437-334a18d6a809?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Paket Rame-Rame (4 Orang)",
+                    price: 150000,
+                    category: "Paket",
+                    description: "4 Nasi, 4 Ayam Bakar, 1 Capcay, 4 Es Teh Manis.",
+                    image: "https://images.unsplash.com/photo-1574071318508-1cdbab80d002?w=400&h=300&fit=crop"
+                }
+            ];
+
+            try {
+                const batch = db.batch();
+                sampleMenus.forEach(menu => {
+                    const docRef = db.collection('menu').doc();
+                    batch.set(docRef, menu);
+                });
+                
+                await batch.commit();
+                alert('Menu contoh berhasil ditambahkan!');
+                loadMenu();
+            } catch (error) {
+                console.error('Error adding sample menu:', error);
+                alert('Gagal menambahkan menu contoh. Pastikan Firebase sudah dikonfigurasi dengan benar.');
+            }
+        }
+
+        // Load menu list
+        async function loadMenu() {
+            try {
+                const menuSnapshot = await db.collection('menu').orderBy('category').orderBy('name').get();
+                const menuList = document.getElementById('menuList');
+                
+                if (menuSnapshot.empty) {
+                    menuList.innerHTML = '<div class="text-center py-8 text-gray-500">Belum ada menu. Tambahkan menu contoh atau buat menu baru.</div>';
+                    return;
+                }
+
+                menuList.innerHTML = '';
+                menuSnapshot.forEach(doc => {
+                    const menuItem = doc.data();
+                    const menuCard = createMenuCard(doc.id, menuItem);
+                    menuList.appendChild(menuCard);
+                });
+            } catch (error) {
+                console.error('Error loading menu:', error);
+                document.getElementById('menuList').innerHTML = '<div class="text-center py-8 text-red-500">Gagal memuat menu.</div>';
+            }
+        }
+
+        // Create menu card
+        function createMenuCard(id, item) {
+            const card = document.createElement('div');
+            card.className = 'border border-gray-200 rounded-lg p-4 flex items-start gap-4';
+            card.innerHTML = `
+                ${item.image ? `<img src="${item.image}" alt="${item.name}" class="w-20 h-20 object-cover rounded">` : '<div class="w-20 h-20 bg-gray-200 rounded"></div>'}
+                <div class="flex-1">
+                    <h3 class="font-bold text-lg">${item.name}</h3>
+                    <p class="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded-full inline-block mb-1">${item.category || 'Lainnya'}</p>
+                    <p class="text-blue-600 font-semibold">${formatCurrency(item.price || 0)}</p>
+                    ${item.description ? `<p class="text-gray-600 text-sm mt-1">${item.description}</p>` : ''}
+                </div>
+                <button onclick="deleteMenu('${id}')" class="text-red-500 hover:text-red-700 px-3 py-1 border border-red-300 rounded hover:bg-red-50 transition">
+                    Hapus
+                </button>
+            `;
+            return card;
+        }
+
+        // Delete menu
+        async function deleteMenu(id) {
+            if (!confirm('Yakin ingin menghapus menu ini?')) {
+                return;
+            }
+
+            try {
+                await db.collection('menu').doc(id).delete();
+                loadMenu();
+            } catch (error) {
+                console.error('Error deleting menu:', error);
+                alert('Gagal menghapus menu.');
+            }
+        }
+
+        // Add new menu
+        document.getElementById('addMenuForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const name = document.getElementById('menuName').value;
+            const price = parseInt(document.getElementById('menuPrice').value);
+            const category = document.getElementById('menuCategory').value;
+            const description = document.getElementById('menuDescription').value;
+            const image = document.getElementById('menuImage').value;
+
+            try {
+                await db.collection('menu').add({
+                    name: name,
+                    price: price,
+                    category: category,
+                    description: description || '',
+                    image: image || ''
+                });
+
+                // Reset form
+                document.getElementById('addMenuForm').reset();
+                
+                // Reload menu
+                loadMenu();
+                
+                alert('Menu berhasil ditambahkan!');
+            } catch (error) {
+                console.error('Error adding menu:', error);
+                alert('Gagal menambahkan menu.');
+            }
+        });
+
+        // Initialize
+        loadMenu();
+    </script>
+</body>
+</html>
