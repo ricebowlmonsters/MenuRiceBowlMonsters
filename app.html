@@ -1,0 +1,1520 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pemesanan Restoran - Meja</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+    <style>
+        /* Custom styles untuk mobile-first */
+        body {
+            padding-bottom: 100px; /* Space untuk fixed cart button */
+        }
+        .menu-item-image {
+            width: 100%;
+            height: 150px;
+            object-fit: cover;
+        }
+        .menu-item-card-horizontal .menu-item-image {
+            width: 100px;
+            height: 100px;
+            object-fit: cover;
+        }
+        /* Animasi */
+        .menu-item-wrapper {
+            transition: all 0.4s ease-in-out;
+            transform-origin: top;
+        }
+        .menu-item-wrapper.hidden-anim {
+            opacity: 0;
+            transform: scale(0.95);
+            max-height: 0 !important;
+            padding-top: 0;
+            padding-bottom: 0;
+            margin-top: 0;
+        }
+        /* Horizontal Scroll Section */
+        .horizontal-scroll-container {
+            display: flex;
+            overflow-x: auto;
+            scroll-snap-type: x mandatory; /* Membuat scroll 'snap' */
+            -webkit-overflow-scrolling: touch;
+            padding-bottom: 1rem; /* Space for scrollbar */
+            gap: 1rem;
+        }
+        .horizontal-scroll-container::-webkit-scrollbar {
+            height: 5px;
+        }
+        .horizontal-scroll-container::-webkit-scrollbar-thumb {
+            background-color: #d1d5db;
+            border-radius: 10px;
+        }
+        .package-card {
+            flex: 0 0 90%; /* Lebar kartu paket di mobile */
+            scroll-snap-align: start; /* Titik snap */
+        }
+        @media (min-width: 768px) { /* Untuk layar lebih besar */
+            .package-card { flex: 0 0 48%; }
+        }
+        .see-all-card {
+            flex: 0 0 180px; /* Lebar kartu "Lihat Semua" */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        /* Scroll Dots */
+        .scroll-dots {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+            margin-top: 0.5rem;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <!-- Header -->
+    <header class="bg-white shadow-md sticky top-0 z-40">
+        <div class="container mx-auto px-4 py-3">
+            <div class="flex justify-between items-center">
+                <div>
+                    <h1 class="text-xl font-bold text-gray-800 leading-tight">Menu Restoran</h1>
+                    <div id="tableNumber" class="text-sm text-gray-600"></div>
+                </div>
+                <div class="relative">
+                    <button id="cartBtn" class="relative p-2 text-gray-700 hover:text-blue-600 transition">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                        </svg>
+                        <span id="cartCount" class="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center hidden">0</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Menu Section -->
+    <main class="container mx-auto px-4 py-6">
+        <!-- Search Bar -->
+        <div class="mb-6">
+            <input type="text" id="searchInput" placeholder="Cari menu..." class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent" onkeyup="searchMenu()">
+        </div>
+
+        <div id="menuLoading" class="text-center py-8">
+            <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+            <p class="mt-2 text-gray-600">Memuat menu...</p>
+        </div>
+        <div id="menuContainer" class="space-y-8 hidden">
+            <!-- Menu items will be inserted here -->
+        </div>
+        <div id="menuError" class="text-center py-8 hidden">
+            <p class="text-red-600">Gagal memuat menu. Silakan refresh halaman.</p>
+        </div>
+    </main>
+
+    <!-- Cart Modal -->
+    <div id="cartModal" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden">
+        <div class="fixed bottom-0 left-0 right-0 bg-white rounded-t-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="sticky top-0 bg-white border-b px-4 py-4 flex justify-between items-center">
+                <h2 class="text-xl font-bold">Keranjang Belanja</h2>
+                <button id="closeCartBtn" class="text-gray-500 hover:text-gray-700">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                </button>
+            </div>
+            <div id="cartItems" class="px-4 py-4">
+                <div id="emptyCart" class="text-center py-8 text-gray-500">
+                    Keranjang kosong
+                </div>
+            </div>
+            <div id="cartSummary" class="sticky bottom-0 bg-white border-t px-4 py-4 hidden">
+                <div class="flex justify-between mb-2">
+                    <span class="text-gray-600">Subtotal:</span>
+                    <span id="subtotal" class="font-semibold">Rp 0</span>
+                </div>
+                <div class="flex justify-between mb-4">
+                    <span class="text-lg font-bold">Total:</span>
+                    <span id="totalPrice" class="text-lg font-bold text-blue-600">Rp 0</span>
+                </div>
+                <button id="orderBtn" class="w-full bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 transition">
+                    Pesan & Bayar Sekarang
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Payment Modal -->
+    <div id="paymentModal" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden overflow-y-auto">
+        <div class="fixed inset-0 flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto">
+                <h2 class="text-2xl font-bold mb-4 text-center">Pilih Metode Pembayaran</h2>
+                
+                <!-- Total Pembayaran -->
+                <div class="bg-blue-50 rounded-lg p-4 mb-4 text-center">
+                    <p class="text-gray-600 text-sm mb-1">Total Pembayaran</p>
+                    <p id="paymentTotal" class="text-2xl font-bold text-blue-600">Rp 0</p>
+                </div>
+
+                <!-- Payment Method Selection -->
+                <div class="mb-6">
+                    <div class="grid grid-cols-1 gap-3 mb-4">
+                        <!-- QRIS -->
+                        <button onclick="selectPaymentMethod('qris')" class="payment-method-btn border-2 border-gray-200 rounded-lg p-4 text-left hover:border-blue-500 transition" data-method="qris">
+                            <div class="flex items-center gap-3">
+                                <div class="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
+                                    <svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
+                                    </svg>
+                                </div>
+                                <div class="flex-1">
+                                    <h3 class="font-semibold text-gray-800">QRIS</h3>
+                                    <p class="text-sm text-gray-500">Scan QR Code untuk pembayaran</p>
+                                </div>
+                                <svg class="w-5 h-5 text-gray-400 payment-check hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                                </svg>
+                            </div>
+                        </button>
+
+                        <!-- Virtual Account -->
+                        <button onclick="selectPaymentMethod('va')" class="payment-method-btn border-2 border-gray-200 rounded-lg p-4 text-left hover:border-blue-500 transition" data-method="va">
+                            <div class="flex items-center gap-3">
+                                <div class="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center">
+                                    <svg class="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"></path>
+                                    </svg>
+                                </div>
+                                <div class="flex-1">
+                                    <h3 class="font-semibold text-gray-800">Virtual Account</h3>
+                                    <p class="text-sm text-gray-500">Transfer ke Virtual Account</p>
+                                </div>
+                                <svg class="w-5 h-5 text-gray-400 payment-check hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                                </svg>
+                            </div>
+                        </button>
+
+                        <!-- E-Wallet -->
+                        <button onclick="selectPaymentMethod('ewallet')" class="payment-method-btn border-2 border-gray-200 rounded-lg p-4 text-left hover:border-blue-500 transition" data-method="ewallet">
+                            <div class="flex items-center gap-3">
+                                <div class="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center">
+                                    <svg class="w-6 h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+                                    </svg>
+                                </div>
+                                <div class="flex-1">
+                                    <h3 class="font-semibold text-gray-800">E-Wallet</h3>
+                                    <p class="text-sm text-gray-500">GoPay, OVO, DANA, LinkAja</p>
+                                </div>
+                                <svg class="w-5 h-5 text-gray-400 payment-check hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                                </svg>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Payment Details (akan muncul setelah memilih metode) -->
+                <div id="paymentDetails" class="hidden mb-6">
+                    <!-- QRIS Details -->
+                    <div id="qrisDetails" class="payment-detail hidden">
+                        <div class="bg-gray-50 rounded-lg p-4 mb-4">
+                            <p class="text-sm text-gray-600 mb-3 text-center">Scan QR Code dengan aplikasi pembayaran Anda</p>
+                            <div class="bg-white rounded-lg p-6 mb-4 flex items-center justify-center border-2 border-dashed border-gray-300">
+                                <div class="text-center">
+                                    <div class="bg-gray-200 rounded-lg p-8 mb-2 flex items-center justify-center">
+                                        <svg class="w-32 h-32 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
+                                        </svg>
+                                    </div>
+                                    <p class="text-xs text-gray-500">QRIS Code</p>
+                                </div>
+                            </div>
+                            <div class="text-center">
+                                <p class="text-xs text-gray-500 mb-2">Kode QR akan muncul setelah memilih metode pembayaran</p>
+                                <div id="qrisStatus" class="bg-blue-50 border border-blue-200 rounded-lg p-3 hidden">
+                                    <div class="flex items-center gap-3 mb-2">
+                                        <div class="animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600"></div>
+                                        <p class="text-sm text-blue-800">
+                                            <span class="font-semibold" id="qrisStatusText">Memeriksa pembayaran...</span>
+                                        </p>
+                                    </div>
+                                    <p class="text-xs text-blue-600">Silakan selesaikan pembayaran di aplikasi Anda</p>
+                                </div>
+                                <div id="qrisSuccess" class="bg-green-50 border border-green-200 rounded-lg p-3 hidden">
+                                    <div class="flex items-center gap-3">
+                                        <svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                                        </svg>
+                                        <p class="text-sm text-green-800 font-semibold">Pembayaran Diterima!</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Virtual Account Details -->
+                    <div id="vaDetails" class="payment-detail hidden">
+                        <div class="bg-gray-50 rounded-lg p-4 mb-4">
+                            <p class="text-sm text-gray-600 mb-3">Transfer ke Virtual Account berikut:</p>
+                            <div class="bg-white rounded-lg p-4 mb-3 border">
+                                <div class="flex justify-between items-center mb-2">
+                                    <span class="text-sm text-gray-600">Bank:</span>
+                                    <span class="font-semibold">BCA</span>
+                                </div>
+                                <div class="flex justify-between items-center mb-2">
+                                    <span class="text-sm text-gray-600">Virtual Account:</span>
+                                    <span class="font-mono font-semibold text-lg" id="vaNumber">1234567890123456</span>
+                                </div>
+                                <div class="flex justify-between items-center">
+                                    <span class="text-sm text-gray-600">Jumlah:</span>
+                                    <span class="font-semibold text-blue-600" id="vaAmount">Rp 0</span>
+                                </div>
+                            </div>
+                            <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-3 mb-3">
+                                <p class="text-xs text-yellow-800">
+                                    <strong>Catatan:</strong> Transfer sesuai dengan jumlah yang tertera. Pembayaran akan otomatis terverifikasi.
+                                </p>
+                            </div>
+                            <div id="vaStatus" class="bg-green-50 border border-green-200 rounded-lg p-3 hidden">
+                                <div class="flex items-center gap-3 mb-2">
+                                    <div class="animate-spin rounded-full h-5 w-5 border-b-2 border-green-600"></div>
+                                    <p class="text-sm text-green-800">
+                                        <span class="font-semibold" id="vaStatusText">Memeriksa pembayaran...</span>
+                                    </p>
+                                </div>
+                                <p class="text-xs text-green-600">Transfer sesuai jumlah yang tertera</p>
+                            </div>
+                            <div id="vaSuccess" class="bg-green-50 border border-green-200 rounded-lg p-3 hidden">
+                                <div class="flex items-center gap-3">
+                                    <svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                                    </svg>
+                                    <p class="text-sm text-green-800 font-semibold">Pembayaran Diterima!</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- E-Wallet Details -->
+                    <div id="ewalletDetails" class="payment-detail hidden">
+                        <div class="bg-gray-50 rounded-lg p-4 mb-4">
+                            <p class="text-sm text-gray-600 mb-3">Pilih E-Wallet yang ingin digunakan:</p>
+                            <div class="grid grid-cols-2 gap-2 mb-4">
+                                <button onclick="selectEWallet('gopay')" class="ewallet-option border-2 border-gray-200 rounded-lg p-3 hover:border-green-500 transition" data-ewallet="gopay">
+                                    <div class="text-center">
+                                        <div class="text-2xl mb-1">💳</div>
+                                        <p class="text-xs font-semibold">GoPay</p>
+                                    </div>
+                                </button>
+                                <button onclick="selectEWallet('ovo')" class="ewallet-option border-2 border-gray-200 rounded-lg p-3 hover:border-blue-500 transition" data-ewallet="ovo">
+                                    <div class="text-center">
+                                        <div class="text-2xl mb-1">💙</div>
+                                        <p class="text-xs font-semibold">OVO</p>
+                                    </div>
+                                </button>
+                                <button onclick="selectEWallet('dana')" class="ewallet-option border-2 border-gray-200 rounded-lg p-3 hover:border-blue-400 transition" data-ewallet="dana">
+                                    <div class="text-center">
+                                        <div class="text-2xl mb-1">💙</div>
+                                        <p class="text-xs font-semibold">DANA</p>
+                                    </div>
+                                </button>
+                                <button onclick="selectEWallet('linkaja')" class="ewallet-option border-2 border-gray-200 rounded-lg p-3 hover:border-red-500 transition" data-ewallet="linkaja">
+                                    <div class="text-center">
+                                        <div class="text-2xl mb-1">🔴</div>
+                                        <p class="text-xs font-semibold">LinkAja</p>
+                                    </div>
+                                </button>
+                            </div>
+                            <div id="ewalletPaymentInfo" class="hidden bg-white rounded-lg p-4 border mb-3">
+                                <p class="text-sm text-gray-600 mb-2">Pembayaran melalui <span id="selectedEWallet" class="font-semibold"></span></p>
+                                <p class="text-xs text-gray-500">Buka aplikasi <span id="selectedEWalletName"></span> Anda dan ikuti instruksi pembayaran</p>
+                            </div>
+                            <div id="ewalletStatus" class="bg-purple-50 border border-purple-200 rounded-lg p-3 hidden">
+                                <div class="flex items-center gap-3 mb-2">
+                                    <div class="animate-spin rounded-full h-5 w-5 border-b-2 border-purple-600"></div>
+                                    <p class="text-sm text-purple-800">
+                                        <span class="font-semibold" id="ewalletStatusText">Memeriksa pembayaran...</span>
+                                    </p>
+                                </div>
+                                <p class="text-xs text-purple-600">Selesaikan pembayaran di aplikasi e-wallet Anda</p>
+                            </div>
+                            <div id="ewalletSuccess" class="bg-green-50 border border-green-200 rounded-lg p-3 hidden">
+                                <div class="flex items-center gap-3">
+                                    <svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                                    </svg>
+                                    <p class="text-sm text-green-800 font-semibold">Pembayaran Diterima!</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="space-y-2">
+                    <button id="paidBtn" class="w-full bg-green-600 text-white py-3 rounded-lg font-semibold hover:bg-green-700 transition hidden">
+                        Saya Sudah Bayar
+                    </button>
+                    <button id="cancelPaymentBtn" class="w-full bg-gray-200 text-gray-700 py-2 rounded-lg font-semibold hover:bg-gray-300 transition">
+                        Batal
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Success Message -->
+    <div id="successModal" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden">
+        <div class="fixed inset-0 flex items-center justify-center p-4">
+            <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 text-center">
+                <div class="mb-4">
+                    <svg class="w-16 h-16 mx-auto text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                </div>
+                <h2 class="text-2xl font-bold mb-2">Pesanan Diterima!</h2>
+                <p class="text-gray-600 mb-6">Silakan tunggu. Pesanan Anda sedang diproses.</p>
+                <button id="closeSuccessBtn" class="w-full bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 transition">
+                    Tutup
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Firebase Configuration
+        // TODO: Ganti dengan konfigurasi Firebase Anda
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_AUTH_DOMAIN",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_STORAGE_BUCKET",
+            messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+
+        // Check if Firebase is configured
+        const isFirebaseConfigured = firebaseConfig.apiKey !== "YOUR_API_KEY" && 
+                                     firebaseConfig.projectId !== "YOUR_PROJECT_ID";
+
+        // Initialize Firebase only if configured
+        let db = null;
+        let useDemoMode = false;
+
+        if (isFirebaseConfigured) {
+            try {
+                firebase.initializeApp(firebaseConfig);
+                db = firebase.firestore();
+            } catch (error) {
+                console.error('Firebase initialization error:', error);
+                useDemoMode = true;
+            }
+        } else {
+            useDemoMode = true;
+        }
+
+        // Demo menu data (untuk mode tanpa Firebase)
+        const demoMenuData = [
+            {
+                id: "1",
+                name: "Nasi Goreng Spesial",
+                price: 25000,
+                category: "Makanan",
+                description: "Nasi goreng dengan telur, ayam, dan kerupuk",
+                image: "https://images.unsplash.com/photo-1585937421612-70a008356fbe?w=400&h=300&fit=crop"
+            },
+            {
+                id: "2",
+                name: "Mie Ayam Bakso",
+                price: 20000,
+                category: "Makanan",
+                description: "Mie ayam dengan bakso sapi dan pangsit",
+                image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=400&h=300&fit=crop"
+            },
+            {
+                id: "3",
+                name: "Gado-gado",
+                price: 15000,
+                category: "Makanan",
+                description: "Sayuran segar dengan bumbu kacang khas",
+                image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop"
+            },
+            {
+                id: "4",
+                name: "Sate Ayam (10 tusuk)",
+                price: 30000,
+                category: "Makanan",
+                description: "Sate ayam dengan bumbu kacang dan lontong",
+                image: "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=400&h=300&fit=crop"
+            },
+            {
+                id: "5",
+                name: "Rendang",
+                price: 35000,
+                category: "Makanan",
+                description: "Daging sapi rendang dengan nasi putih",
+                image: "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=400&h=300&fit=crop"
+            },
+            {
+                id: "6",
+                name: "Es Teh Manis",
+                price: 5000,
+                category: "Minuman",
+                description: "Es teh manis segar",
+                image: "https://images.unsplash.com/photo-1556679343-c7306c1976bc?w=400&h=300&fit=crop"
+            },
+            {
+                id: "7",
+                name: "Es Jeruk",
+                price: 6000,
+                category: "Minuman",
+                description: "Es jeruk peras segar",
+                image: "https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=400&h=300&fit=crop"
+            },
+            {
+                id: "8",
+                name: "Jus Alpukat",
+                price: 12000,
+                category: "Minuman",
+                description: "Jus alpukat dengan susu dan coklat",
+                image: "https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=400&h=300&fit=crop"
+            },
+            {
+                id: "9",
+                name: "Capcay",
+                price: 22000,
+                category: "Makanan",
+                description: "Capcay dengan berbagai sayuran dan seafood",
+                image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop"
+            },
+            {
+                id: "10",
+                name: "Soto Ayam",
+                price: 18000,
+                category: "Makanan",
+                description: "Soto ayam dengan nasi putih dan kerupuk",
+                image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=400&h=300&fit=crop"
+            },
+            {
+                id: "11",
+                name: "Paket Hemat A",
+                price: 45000,
+                category: "Paket",
+                description: "Nasi Goreng Spesial + Es Teh Manis. Lebih hemat!",
+                image: "https://images.unsplash.com/photo-1565895405138-6c3a1555da6a?w=400&h=300&fit=crop"
+            },
+            {
+                id: "12",
+                name: "Paket Keluarga",
+                price: 100000,
+                category: "Paket",
+                description: "2 Mie Ayam, 1 Sate Ayam, 2 Es Jeruk. Cocok untuk bersama.",
+                image: "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=400&h=300&fit=crop"
+            },
+            {
+                id: "13",
+                name: "Paket Kenyang",
+                price: 55000,
+                category: "Paket",
+                description: "Nasi, Rendang, Perkedel, dan Es Jeruk.",
+                image: "https://images.unsplash.com/photo-1560781290-7dc94c0f8f4f?w=400&h=300&fit=crop"
+            },
+            {
+                id: "14",
+                name: "Paket Berdua",
+                price: 60000,
+                category: "Paket",
+                description: "2 Nasi, 2 Ayam Goreng, dan 2 Es Teh Manis.",
+                image: "https://images.unsplash.com/photo-1562967914-608f82629710?w=400&h=300&fit=crop"
+            },
+            {
+                id: "15",
+                name: "Paket Seafood",
+                price: 65000,
+                category: "Paket",
+                description: "Nasi, Cumi Goreng, Udang Bakar, dan Sambal.",
+                image: "https://images.unsplash.com/photo-1559732118-9241b6c3b2b5?w=400&h=300&fit=crop"
+            },
+            {
+                id: "16",
+                name: "Paket Vegetarian",
+                price: 35000,
+                category: "Paket",
+                description: "Gado-gado, Tahu & Tempe bacem, dan Jus Alpukat.",
+                image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=400&h=300&fit=crop"
+            },
+            {
+                id: "17",
+                name: "Paket Sarapan Pagi",
+                price: 25000,
+                category: "Paket",
+                description: "Soto Ayam Lamongan dan Teh Hangat.",
+                image: "https://images.unsplash.com/photo-1582515072029-f0a39e43a99e?w=400&h=300&fit=crop"
+            },
+            {
+                id: "18",
+                name: "Paket Makan Siang",
+                price: 38000,
+                category: "Paket",
+                description: "Nasi, Capcay, Ayam Asam Manis, dan Es Teh.",
+                image: "https://images.unsplash.com/photo-1547573882-84915620e822?w=400&h=300&fit=crop"
+            },
+            {
+                id: "19",
+                name: "Paket Sate Komplit",
+                price: 40000,
+                category: "Paket",
+                description: "Sate Ayam 10 tusuk, Lontong, dan Es Jeruk.",
+                image: "https://images.unsplash.com/photo-1629828822437-334a18d6a809?w=400&h=300&fit=crop"
+            },
+            {
+                id: "20",
+                name: "Paket Rame-Rame (4 Orang)",
+                price: 150000,
+                category: "Paket",
+                description: "4 Nasi, 4 Ayam Bakar, 1 Capcay, 4 Es Teh Manis.",
+                image: "https://images.unsplash.com/photo-1574071318508-1cdbab80d002?w=400&h=300&fit=crop"
+            }
+        ];
+
+        // State Management
+        let cart = [];
+        let currentOrderId = null;
+        let tableNumber = null;
+
+        // Get table number from URL
+        function getTableNumber() {
+            const urlParams = new URLSearchParams(window.location.search);
+            tableNumber = urlParams.get('meja');
+            if (tableNumber) {
+                document.getElementById('tableNumber').textContent = `Pesanan untuk Meja ${tableNumber}`;
+            } else {
+                // Set default atau minta input
+                tableNumber = '1';
+                document.getElementById('tableNumber').textContent = `Pesanan untuk Meja ${tableNumber} (Default)`;
+            }
+            return tableNumber;
+        }
+
+        // Format currency
+        function formatCurrency(amount) {
+            return new Intl.NumberFormat('id-ID', {
+                style: 'currency',
+                currency: 'IDR',
+                minimumFractionDigits: 0
+            }).format(amount);
+        }
+
+        // Load menu from Firestore or use demo mode
+        async function loadMenu() {
+            const menuContainer = document.getElementById('menuContainer');
+            const menuLoading = document.getElementById('menuLoading');
+            const menuError = document.getElementById('menuError');
+            
+            // Set timeout untuk loading (max 10 detik)
+            const loadingTimeout = setTimeout(() => {
+                menuLoading.classList.add('hidden');
+                menuError.innerHTML = '<p class="text-red-600 mb-4">Gagal memuat menu. Menggunakan mode demo...</p>';
+                menuError.classList.remove('hidden');
+                loadDemoMenu();
+            }, 10000);
+
+            try {
+                // Jika menggunakan demo mode atau Firebase belum dikonfigurasi
+                if (useDemoMode || !db) {
+                    clearTimeout(loadingTimeout);
+                    menuLoading.classList.add('hidden');
+                    loadDemoMenu();
+                    return;
+                }
+
+                const menuSnapshot = await db.collection('menu').orderBy('category').orderBy('name').get();
+                clearTimeout(loadingTimeout);
+                
+                // Jika menu kosong, tambahkan menu contoh secara otomatis
+                if (menuSnapshot.empty) {
+                    try {
+                        menuLoading.querySelector('p').textContent = 'Menambahkan menu contoh...';
+                        await addSampleMenu();
+                        // Reload menu setelah ditambahkan
+                        const newMenuSnapshot = await db.collection('menu').get();
+                        renderCategorizedMenu(newMenuSnapshot);
+                        
+                        menuContainer.classList.remove('hidden');
+                        return;
+                    } catch (addError) {
+                        console.error('Error adding sample menu:', addError);
+                        menuLoading.classList.add('hidden');
+                        loadDemoMenu();
+                        return;
+                    }
+                }
+                
+                menuLoading.classList.add('hidden');
+                renderCategorizedMenu(menuSnapshot);
+                menuContainer.classList.remove('hidden');
+            } catch (error) {
+                clearTimeout(loadingTimeout);
+                console.error('Error loading menu:', error);
+                menuLoading.classList.add('hidden');
+                loadDemoMenu();
+            }
+        }
+
+        // Load demo menu (tanpa Firebase)
+        function loadDemoMenu() {
+            const menuContainer = document.getElementById('menuContainer');
+            const menuError = document.getElementById('menuError');
+            
+            menuError.classList.add('hidden');
+            renderCategorizedMenu(demoMenuData, true);
+            menuContainer.classList.remove('hidden');
+        }
+
+        // Render menu grouped by category
+        function renderCategorizedMenu(menuData, isDemo = false) {
+            const menuContainer = document.getElementById('menuContainer');
+            menuContainer.innerHTML = '';
+
+            const groupedMenu = {};
+            const iterator = isDemo ? menuData : menuData.docs;
+
+            // Buat daftar kategori unik
+            // Perbaiki duplikasi tombol kategori
+            const categories = [...new Set(iterator.map(docOrItem => {
+                const item = isDemo ? docOrItem : docOrItem.data();
+                return item.category || 'Lainnya';
+            }))];
+
+            // Buat section Kategori
+            const categoryNavGrid = document.createElement('div');
+            // Langsung tampilkan tombol filter dengan margin bawah
+            categoryNavGrid.className = 'flex flex-wrap gap-2 mb-8';
+            // Tambahkan tombol "Semua" yang aktif secara default
+            categoryNavGrid.innerHTML += `<button onclick="filterMenuByCategory('all', this)" class="category-filter-btn bg-blue-600 text-white border border-blue-600 px-4 py-2 rounded-full text-sm font-semibold hover:bg-gray-100">Semua</button>`;
+            categories.forEach(category => {
+                categoryNavGrid.innerHTML += `<button onclick="filterMenuByCategory('${category}', this)" class="category-filter-btn bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-full text-sm font-semibold hover:bg-gray-100">${category}</button>`;
+            });
+            menuContainer.appendChild(categoryNavGrid);
+
+            // --- Bagian Baru: Paket Spesial ---
+            // Filter item paket dari iterator
+            const packageItems = [];
+            const nonPackageIterator = iterator.filter(docOrItem => {
+                const item = isDemo ? docOrItem : docOrItem.data();
+                if (item.category === 'Paket') {
+                    packageItems.push(isDemo ? docOrItem : { id: docOrItem.id, ...item });
+                    return false; // Jangan masukkan ke iterator selanjutnya
+                }
+                return true;
+            });
+
+            if (packageItems.length > 0) {
+                const packageSection = document.createElement('div');
+                packageSection.className = 'package-highlight-section mb-8';
+                packageSection.innerHTML = `<h2 class="text-2xl font-bold mb-4">Paket Spesial</h2>`;
+                const scrollContainer = document.createElement('div');
+                scrollContainer.className = 'horizontal-scroll-container';
+                
+                // Tampilkan 4 paket unggulan dalam format geser
+                packageItems.slice(0, 4).forEach(item => {
+                    // Menggunakan tipe kartu 'package' yang didesain untuk scroll
+                    scrollContainer.appendChild(createMenuItemCard(item.id, item, 'package'));
+                });
+
+                // Tambahkan tombol "Lihat Semua" jika paket lebih dari 4
+                if (packageItems.length > 4) {
+                    const seeAllCard = document.createElement('div');
+                    seeAllCard.className = 'bg-white rounded-lg shadow-md see-all-card border-2 border-dashed hover:border-blue-500 hover:text-blue-500 transition cursor-pointer';
+                    seeAllCard.innerHTML = `<div class="text-center font-semibold">Lihat Semua &rarr;</div>`;
+                    seeAllCard.onclick = () => document.querySelector('.category-filter-btn[onclick*="\'Paket\'"]').click();
+                    scrollContainer.appendChild(seeAllCard);
+                }
+
+                packageSection.appendChild(scrollContainer);
+
+                // Tambahkan titik penanda (dots)
+                const itemsToShow = Math.min(packageItems.length, 4);
+                if (itemsToShow > 1) { // Hanya tampilkan dots jika ada lebih dari 1 item
+                    const dotsContainer = document.createElement('div');
+                    dotsContainer.className = 'scroll-dots';
+                    // Satu dot untuk setiap item yang ditampilkan
+                    dotsContainer.innerHTML = Array.from({ length: itemsToShow }, (_, i) => `<div class="scroll-dot w-2 h-2 rounded-full ${i === 0 ? 'bg-blue-600' : 'bg-gray-300'} transition-colors"></div>`).join('');
+                    packageSection.appendChild(dotsContainer);
+
+                    scrollContainer.addEventListener('scroll', () => {
+                        const dots = packageSection.querySelectorAll('.scroll-dot');
+                        const activeDotIndex = Math.round(scrollContainer.scrollLeft / (scrollContainer.scrollWidth / (itemsToShow + (packageItems.length > 4 ? 1 : 0)) ) );
+                        dots.forEach((dot, index) => dot.classList.toggle('bg-blue-600', index === activeDotIndex));
+                    });
+                }
+
+                menuContainer.appendChild(packageSection);
+            }
+
+            // Ambil 2 item pertama sebagai Best Seller
+            const bestSellerItems = (isDemo ? nonPackageIterator.slice(0, 2) : nonPackageIterator.slice(0, 2).map(doc => ({ id: doc.id, ...doc.data() })));
+
+            // Buat section Best Seller
+            if (bestSellerItems.length > 0) {
+                const bestSellerSection = document.createElement('div');
+                bestSellerSection.className = 'best-seller-section'; // Class for searching
+                bestSellerSection.innerHTML = `<h2 class="text-2xl font-bold mb-4">Best Seller</h2>`;
+                const grid = document.createElement('div');
+                grid.className = 'grid grid-cols-2 gap-4 mb-8';
+                bestSellerItems.forEach(item => {
+                    // Gunakan card vertikal untuk best seller
+                    grid.appendChild(createMenuItemCard(item.id, item, 'vertical'));
+                });
+                bestSellerSection.appendChild(grid);
+                menuContainer.appendChild(bestSellerSection);
+            }
+
+            // Kelompokkan sisa menu berdasarkan kategori
+            nonPackageIterator.forEach(docOrItem => {
+                const item = isDemo ? docOrItem : docOrItem.data();
+                // Masukkan semua item paket ke kategori "Paket" untuk filtering
+                if (item.category === 'Paket') return; // Sudah ditangani secara terpisah
+
+                // Skip item yang sudah masuk Best Seller
+                if (bestSellerItems.some(bs => bs.id === (isDemo ? item.id : docOrItem.id))) return;
+
+                const category = item.category || 'Lainnya';
+                if (!groupedMenu[category]) {
+                    groupedMenu[category] = [];
+                }
+                groupedMenu[category].push(isDemo ? item : { id: docOrItem.id, ...item });
+            });
+
+            // Tambahkan semua item paket ke dalam groupedMenu untuk keperluan filter
+            if (packageItems.length > 0) {
+                groupedMenu['Paket'] = packageItems;
+            }
+
+            for (const category in groupedMenu) {
+                const categorySection = document.createElement('div');
+                categorySection.className = 'menu-category-section';
+                categorySection.dataset.category = category;
+                categorySection.innerHTML = `<h2 class="text-2xl font-bold mb-4">${category}</h2>`;
+                const grid = document.createElement('div');
+                grid.className = 'grid grid-cols-1 gap-4'; // Ubah ke 1 kolom untuk kartu horizontal
+                groupedMenu[category].forEach(item => {
+                    grid.appendChild(createMenuItemCard(item.id, item, 'horizontal'));
+                });
+                categorySection.appendChild(grid);
+                menuContainer.appendChild(categorySection);
+            }
+        }
+
+        let currentCategory = 'all';
+
+        // Fungsi utama untuk memperbarui visibilitas menu
+        function updateMenuVisibility() {
+            const searchQuery = document.getElementById('searchInput').value.toLowerCase();
+            const allMenuItems = document.querySelectorAll('.menu-item-wrapper');
+
+            allMenuItems.forEach(itemWrapper => {
+                const itemName = itemWrapper.dataset.name || '';
+                const itemCategory = itemWrapper.dataset.category || 'Lainnya';
+
+                const matchesCategory = (currentCategory === 'all' || itemCategory === currentCategory);
+                const matchesSearch = itemName.includes(searchQuery);
+
+                if (matchesCategory && matchesSearch) {
+                    itemWrapper.classList.remove('hidden-anim');
+                } else {
+                    itemWrapper.classList.add('hidden-anim');
+                }
+            });
+
+            // Tampilkan/sembunyikan judul section jika tidak ada item yang cocok
+            const packageHighlightSection = document.querySelector('.package-highlight-section');
+            if (packageHighlightSection) {
+                // Sembunyikan highlight paket jika kategori spesifik (bukan 'all') dipilih
+                packageHighlightSection.style.display = (currentCategory === 'all') ? '' : 'none';
+            }
+
+            const bestSellerSection = document.querySelector('.best-seller-section');
+            if (bestSellerSection) {
+                // Sembunyikan best seller jika ada filter kategori atau pencarian
+                if (currentCategory !== 'all' || searchQuery !== '') {
+                    bestSellerSection.style.display = 'none';
+                } else {
+                    bestSellerSection.style.display = '';
+                }
+            }
+
+            const categorySections = document.querySelectorAll('.menu-category-section');
+            categorySections.forEach(section => {
+                const visibleItems = section.querySelectorAll('.menu-item-wrapper:not(.hidden-anim)');
+                section.style.display = visibleItems.length > 0 ? '' : 'none';
+            });
+        }
+        
+        // Wrapper untuk onkeyup di search input
+        function searchMenu() {
+            updateMenuVisibility();
+        }
+
+        // Filter menu by category
+        function filterMenuByCategory(category, clickedButton) {
+            currentCategory = category;
+
+            // Update active state for buttons
+            const buttons = document.querySelectorAll('.category-filter-btn');
+            buttons.forEach(button => {
+                button.classList.remove('bg-blue-600', 'text-white', 'border-blue-600');
+                button.classList.add('bg-white', 'text-gray-700', 'border-gray-300');
+            });
+            if (clickedButton) {
+                clickedButton.classList.add('bg-blue-600', 'text-white', 'border-blue-600');
+                clickedButton.classList.remove('bg-white', 'text-gray-700', 'border-gray-300');
+            }
+
+            updateMenuVisibility();
+        }
+
+        // Create menu item card
+        function createMenuItemCard(id, item, type = 'vertical') {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'menu-item-wrapper hidden-anim'; // Mulai dengan state tersembunyi
+            wrapper.dataset.name = item.name.toLowerCase(); // Add data-name for searching
+            wrapper.dataset.category = item.category || 'Lainnya'; // Add data-category for filtering
+
+            const card = document.createElement('div');
+            
+            if (type === 'horizontal') {
+                card.className = 'bg-white rounded-lg shadow-md overflow-hidden flex items-center menu-item-card-horizontal';
+                wrapper.classList.add('mb-4'); // Ganti gap dari grid
+                card.innerHTML = `
+                    ${item.image ? `<img src="${item.image}" alt="${item.name}" class="menu-item-image flex-shrink-0">` : '<div class="w-24 h-24 bg-gray-200 flex-shrink-0"></div>'}
+                    <div class="p-4 flex-1 flex justify-between items-center">
+                        <div>
+                            <h3 class="text-lg font-bold text-gray-800">${item.name}</h3>
+                            <p class="text-blue-600 font-semibold">${formatCurrency(item.price || 0)}</p>
+                        </div>
+                        <button onclick="addToCart('${id}', '${item.name}', ${item.price || 0}, '${item.image || ''}')" 
+                                class="bg-blue-600 text-white px-4 py-2 rounded-lg font-semibold hover:bg-blue-700 transition flex-shrink-0 ml-4">
+                            Tambah
+                        </button>
+                    </div>
+                `;
+            } else if (type === 'package') {
+                card.className = 'bg-white rounded-lg shadow-md overflow-hidden package-card';
+                wrapper.classList.remove('mb-4'); // Hapus margin bottom dari wrapper
+                card.innerHTML = `
+                    ${item.image ? `<img src="${item.image}" alt="${item.name}" class="w-full h-48 object-cover">` : '<div class="w-full h-48 bg-gray-200"></div>'}
+                    <div class="p-4 flex flex-col flex-grow h-full">
+                        <h3 class="text-lg font-bold text-gray-800 mb-1">${item.name}</h3>
+                        <p class="text-gray-500 text-sm mb-4 flex-grow">${item.description || ''}</p>
+                        <p class="text-lg text-blue-600 font-bold mb-4 mt-auto">${formatCurrency(item.price || 0)}</p>
+                        <button onclick="addToCart('${id}', '${item.name}', ${item.price || 0}, '${item.image || ''}')" 
+                                class="w-full bg-blue-600 text-white py-2 rounded-lg font-semibold hover:bg-blue-700 transition">
+                            Tambah
+                        </button>
+                    </div>
+                `;
+            } else { // 'vertical'
+                card.className = 'bg-white rounded-lg shadow-md overflow-hidden';
+                card.innerHTML = `
+                    ${item.image ? `<img src="${item.image}" alt="${item.name}" class="menu-item-image">` : ''}
+                    <div class="p-4">
+                        <h3 class="text-lg font-bold text-gray-800 mb-1">${item.name}</h3>
+                        <p class="text-blue-600 font-semibold mb-2">${formatCurrency(item.price || 0)}</p>
+                        <button onclick="addToCart('${id}', '${item.name}', ${item.price || 0}, '${item.image || ''}')" 
+                                class="w-full bg-blue-600 text-white py-2 rounded-lg font-semibold hover:bg-blue-700 transition">
+                            Tambah
+                        </button>
+                    </div>
+                `;
+            }
+
+            wrapper.appendChild(card);
+
+            // Trigger animasi dengan sedikit delay
+            setTimeout(() => {
+                wrapper.classList.remove('hidden-anim');
+            }, 50);
+            return wrapper;
+        }
+
+        // Add item to cart
+        function addToCart(id, name, price, image) {
+            const existingItem = cart.find(item => item.id === id);
+            
+            if (existingItem) {
+                existingItem.quantity += 1;
+            } else {
+                cart.push({
+                    id: id,
+                    name: name,
+                    price: price,
+                    image: image,
+                    quantity: 1
+                });
+            }
+            
+            updateCartUI();
+            // Show notification
+            showNotificationMessage(`${name} ditambahkan ke keranjang`);
+        }
+
+        // Remove item from cart
+        function removeFromCart(id) {
+            cart = cart.filter(item => item.id !== id);
+            updateCartUI();
+        }
+
+        // Update item quantity
+        function updateQuantity(id, change) {
+            const item = cart.find(item => item.id === id);
+            if (item) {
+                item.quantity += change;
+                if (item.quantity <= 0) {
+                    removeFromCart(id);
+                    return;
+                }
+                updateCartUI();
+            }
+        }
+
+        // Update cart UI
+        function updateCartUI() {
+            const cartCount = document.getElementById('cartCount');
+            const cartItems = document.getElementById('cartItems');
+            const emptyCart = document.getElementById('emptyCart');
+            const cartSummary = document.getElementById('cartSummary');
+            
+            const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
+            
+            if (totalItems > 0) {
+                cartCount.textContent = totalItems;
+                cartCount.classList.remove('hidden');
+                emptyCart.classList.add('hidden');
+                cartSummary.classList.remove('hidden');
+            } else {
+                cartCount.classList.add('hidden');
+                emptyCart.classList.remove('hidden');
+                cartSummary.classList.add('hidden');
+            }
+
+            // Render cart items
+            cartItems.innerHTML = '';
+            cart.forEach(item => {
+                const cartItem = document.createElement('div');
+                cartItem.className = 'flex items-center gap-4 mb-4 pb-4 border-b';
+                cartItem.innerHTML = `
+                    ${item.image ? `<img src="${item.image}" alt="${item.name}" class="w-16 h-16 object-cover rounded">` : '<div class="w-16 h-16 bg-gray-200 rounded"></div>'}
+                    <div class="flex-1">
+                        <h4 class="font-semibold text-gray-800">${item.name}</h4>
+                        <p class="text-blue-600 font-semibold">${formatCurrency(item.price)}</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button onclick="updateQuantity('${item.id}', -1)" class="w-8 h-8 bg-gray-200 rounded flex items-center justify-center hover:bg-gray-300">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"></path>
+                            </svg>
+                        </button>
+                        <span class="w-8 text-center font-semibold">${item.quantity}</span>
+                        <button onclick="updateQuantity('${item.id}', 1)" class="w-8 h-8 bg-gray-200 rounded flex items-center justify-center hover:bg-gray-300">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                            </svg>
+                        </button>
+                        <button onclick="removeFromCart('${item.id}')" class="ml-2 text-red-500 hover:text-red-700">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                            </svg>
+                        </button>
+                    </div>
+                `;
+                cartItems.appendChild(cartItem);
+            });
+
+            // Update totals
+            const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+            document.getElementById('subtotal').textContent = formatCurrency(subtotal);
+            document.getElementById('totalPrice').textContent = formatCurrency(subtotal);
+        }
+
+        // Show notification
+        function showNotificationMessage(message) {
+            // Simple notification - bisa ditingkatkan dengan library toast
+            const notification = document.createElement('div');
+            notification.className = 'fixed top-20 left-1/2 transform -translate-x-1/2 bg-green-500 text-white px-6 py-3 rounded-lg shadow-lg z-50';
+            notification.textContent = message;
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                notification.remove();
+            }, 2000);
+        }
+
+        // Save order to Firestore or simulate in demo mode
+        async function saveOrder() {
+            if (!tableNumber) {
+                // Set default table number jika tidak ada di URL
+                tableNumber = prompt('Masukkan nomor meja:', '1') || '1';
+                document.getElementById('tableNumber').textContent = `Pesanan untuk Meja ${tableNumber}`;
+            }
+
+            if (cart.length === 0) {
+                alert('Keranjang kosong!');
+                return;
+            }
+
+            const totalPrice = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+
+            // Jika menggunakan demo mode atau Firebase tidak tersedia
+            if (useDemoMode || !db) {
+                // Simulasi penyimpanan pesanan
+                currentOrderId = 'demo_' + Date.now();
+                
+                // Close cart modal
+                document.getElementById('cartModal').classList.add('hidden');
+                
+                // Show payment modal
+                document.getElementById('paymentTotal').textContent = formatCurrency(totalPrice);
+                // Reset payment method selection
+                selectedPaymentMethod = null;
+                selectedEWallet = null;
+                document.getElementById('paymentDetails').classList.add('hidden');
+                document.getElementById('paidBtn').classList.add('hidden');
+                clearPaymentChecking(); // Clear payment checking saat reset
+                document.querySelectorAll('.payment-method-btn').forEach(btn => {
+                    btn.classList.remove('border-blue-500', 'bg-blue-50');
+                    btn.classList.add('border-gray-200');
+                    btn.querySelector('.payment-check').classList.add('hidden');
+                });
+                document.getElementById('paymentModal').classList.remove('hidden');
+                
+                console.log('Demo Order:', {
+                    tableNumber: parseInt(tableNumber),
+                    items: cart,
+                    totalPrice: totalPrice,
+                    status: 'pending',
+                    paymentMethod: selectedPaymentMethod || 'qris',
+                    ewallet: selectedEWallet || null
+                });
+                return;
+            }
+
+            try {
+                const orderData = {
+                    tableNumber: parseInt(tableNumber),
+                    items: cart.map(item => ({
+                        id: item.id,
+                        name: item.name,
+                        price: item.price,
+                        quantity: item.quantity
+                    })),
+                    totalPrice: totalPrice,
+                    status: 'pending',
+                    paymentMethod: selectedPaymentMethod || 'qris',
+                    ewallet: selectedEWallet || null,
+                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                };
+
+                const docRef = await db.collection('orders').add(orderData);
+                currentOrderId = docRef.id;
+                
+                // Close cart modal
+                document.getElementById('cartModal').classList.add('hidden');
+                
+                // Show payment modal
+                document.getElementById('paymentTotal').textContent = formatCurrency(totalPrice);
+                // Reset payment method selection
+                selectedPaymentMethod = null;
+                selectedEWallet = null;
+                document.getElementById('paymentDetails').classList.add('hidden');
+                document.getElementById('paidBtn').classList.add('hidden');
+                clearPaymentChecking(); // Clear payment checking saat reset
+                document.querySelectorAll('.payment-method-btn').forEach(btn => {
+                    btn.classList.remove('border-blue-500', 'bg-blue-50');
+                    btn.classList.add('border-gray-200');
+                    btn.querySelector('.payment-check').classList.add('hidden');
+                });
+                document.getElementById('paymentModal').classList.remove('hidden');
+                
+            } catch (error) {
+                console.error('Error saving order:', error);
+                alert('Gagal menyimpan pesanan. Silakan coba lagi.');
+            }
+        }
+
+        // Add sample menu to Firestore
+        async function addSampleMenu(showNotification = false) {
+            const sampleMenus = [
+                {
+                    name: "Nasi Goreng Spesial",
+                    price: 25000,
+                    category: "Makanan",
+                    description: "Nasi goreng dengan telur, ayam, dan kerupuk",
+                    image: "https://images.unsplash.com/photo-1585937421612-70a008356fbe?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Mie Ayam Bakso",
+                    price: 20000,
+                    category: "Makanan",
+                    description: "Mie ayam dengan bakso sapi dan pangsit",
+                    image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Gado-gado",
+                    price: 15000,
+                    category: "Makanan",
+                    description: "Sayuran segar dengan bumbu kacang khas",
+                    image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Sate Ayam (10 tusuk)",
+                    price: 30000,
+                    category: "Makanan",
+                    description: "Sate ayam dengan bumbu kacang dan lontong",
+                    image: "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Rendang",
+                    price: 35000,
+                    category: "Makanan",
+                    description: "Daging sapi rendang dengan nasi putih",
+                    image: "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Es Teh Manis",
+                    price: 5000,
+                    category: "Minuman",
+                    description: "Es teh manis segar",
+                    image: "https://images.unsplash.com/photo-1556679343-c7306c1976bc?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Es Jeruk",
+                    price: 6000,
+                    category: "Minuman",
+                    description: "Es jeruk peras segar",
+                    image: "https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Jus Alpukat",
+                    price: 12000,
+                    category: "Minuman",
+                    description: "Jus alpukat dengan susu dan coklat",
+                    image: "https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Capcay",
+                    price: 22000,
+                    category: "Makanan",
+                    description: "Capcay dengan berbagai sayuran dan seafood",
+                    image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&h=300&fit=crop"
+                },
+                {
+                    name: "Soto Ayam",
+                    price: 18000,
+                    category: "Makanan",
+                    description: "Soto ayam dengan nasi putih dan kerupuk",
+                    image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=400&h=300&fit=crop"
+                }
+            ];
+
+            try {
+                const batch = db.batch();
+                sampleMenus.forEach(menu => {
+                    const docRef = db.collection('menu').doc();
+                    batch.set(docRef, menu);
+                });
+                
+                await batch.commit();
+                
+                if (showNotification) {
+                    showNotificationMessage('Menu contoh berhasil ditambahkan!');
+                    // Reload menu jika dipanggil manual
+                    setTimeout(() => {
+                        loadMenu();
+                    }, 1000);
+                }
+            } catch (error) {
+                console.error('Error adding sample menu:', error);
+                throw error; // Re-throw error untuk ditangani di loadMenu
+            }
+        }
+
+        // Payment method state
+        let selectedPaymentMethod = null;
+        let selectedEWallet = null;
+        let paymentCheckInterval = null;
+        let paymentCheckAttempts = 0;
+        const MAX_CHECK_ATTEMPTS = 30; // Check selama 30 detik (setiap 1 detik)
+
+        // Clear payment checking
+        function clearPaymentChecking() {
+            if (paymentCheckInterval) {
+                clearInterval(paymentCheckInterval);
+                paymentCheckInterval = null;
+            }
+            paymentCheckAttempts = 0;
+            // Hide all status indicators
+            document.getElementById('qrisStatus')?.classList.add('hidden');
+            document.getElementById('vaStatus')?.classList.add('hidden');
+            document.getElementById('ewalletStatus')?.classList.add('hidden');
+            document.getElementById('qrisSuccess')?.classList.add('hidden');
+            document.getElementById('vaSuccess')?.classList.add('hidden');
+            document.getElementById('ewalletSuccess')?.classList.add('hidden');
+        }
+
+        // Start payment checking (polling simulation)
+        function startPaymentChecking(method) {
+            clearPaymentChecking(); // Clear any existing checking
+            
+            let statusElement = null;
+            let statusTextElement = null;
+            let successElement = null;
+
+            if (method === 'qris') {
+                statusElement = document.getElementById('qrisStatus');
+                statusTextElement = document.getElementById('qrisStatusText');
+                successElement = document.getElementById('qrisSuccess');
+            } else if (method === 'va') {
+                statusElement = document.getElementById('vaStatus');
+                statusTextElement = document.getElementById('vaStatusText');
+                successElement = document.getElementById('vaSuccess');
+            } else if (method === 'ewallet') {
+                statusElement = document.getElementById('ewalletStatus');
+                statusTextElement = document.getElementById('ewalletStatusText');
+                successElement = document.getElementById('ewalletSuccess');
+            }
+
+            if (!statusElement || !statusTextElement || !successElement) return;
+
+            statusElement.classList.remove('hidden');
+            statusTextElement.textContent = 'Memeriksa pembayaran...';
+            paymentCheckAttempts = 0;
+
+            // Simulasi polling - check setiap 1 detik
+            // Pembayaran akan terdeteksi antara 5-15 detik (random untuk simulasi realistis)
+            const paymentDetectedAt = Math.floor(Math.random() * 10) + 5; // Random antara 5-15 detik
+
+            paymentCheckInterval = setInterval(() => {
+                paymentCheckAttempts++;
+                
+                // Update status text
+                if (paymentCheckAttempts < paymentDetectedAt) {
+                    statusTextElement.textContent = `Memeriksa pembayaran... (${paymentCheckAttempts}s)`;
+                } else {
+                    // Pembayaran terdeteksi!
+                    clearInterval(paymentCheckInterval);
+                    paymentCheckInterval = null;
+                    
+                    // Show success message
+                    statusElement.classList.add('hidden');
+                    successElement.classList.remove('hidden');
+                    
+                    // Show notification
+                    showNotificationMessage('Pembayaran berhasil diterima!');
+                    
+                    // Auto process payment setelah 1 detik
+                    setTimeout(() => {
+                        markAsPaid();
+                    }, 1000);
+                }
+
+                // Stop checking setelah maksimal attempts
+                if (paymentCheckAttempts >= MAX_CHECK_ATTEMPTS) {
+                    clearInterval(paymentCheckInterval);
+                    paymentCheckInterval = null;
+                    statusTextElement.textContent = 'Menunggu pembayaran...';
+                }
+            }, 1000);
+        }
+
+        // Select payment method (global untuk onclick)
+        window.selectPaymentMethod = function(method) {
+            selectedPaymentMethod = method;
+            
+            // Clear any existing auto payment timer
+            clearAutoPaymentTimer();
+            
+            // Update UI - remove all selections
+            document.querySelectorAll('.payment-method-btn').forEach(btn => {
+                btn.classList.remove('border-blue-500', 'bg-blue-50');
+                btn.classList.add('border-gray-200');
+                btn.querySelector('.payment-check').classList.add('hidden');
+            });
+
+            // Highlight selected method
+            const selectedBtn = document.querySelector(`[data-method="${method}"]`);
+            selectedBtn.classList.remove('border-gray-200');
+            selectedBtn.classList.add('border-blue-500', 'bg-blue-50');
+            selectedBtn.querySelector('.payment-check').classList.remove('hidden');
+            selectedBtn.querySelector('.payment-check').classList.add('text-blue-600');
+
+            // Hide all payment details
+            document.querySelectorAll('.payment-detail').forEach(detail => {
+                detail.classList.add('hidden');
+            });
+            document.getElementById('ewalletPaymentInfo').classList.add('hidden');
+
+            // Show selected payment details
+            const paymentDetails = document.getElementById('paymentDetails');
+            paymentDetails.classList.remove('hidden');
+            const paidBtn = document.getElementById('paidBtn');
+            
+            if (method === 'qris') {
+                document.getElementById('qrisDetails').classList.remove('hidden');
+                paidBtn.classList.remove('hidden');
+                // Start payment checking untuk QRIS
+                startPaymentChecking('qris');
+            } else if (method === 'va') {
+                document.getElementById('vaDetails').classList.remove('hidden');
+                // Generate Virtual Account number
+                generateVANumber();
+                paidBtn.classList.remove('hidden');
+                // Start payment checking untuk Virtual Account
+                startPaymentChecking('va');
+            } else if (method === 'ewallet') {
+                document.getElementById('ewalletDetails').classList.remove('hidden');
+                paidBtn.classList.add('hidden'); // Hide until e-wallet selected
+            }
+        }
+
+        // Generate Virtual Account number
+        function generateVANumber() {
+            const totalPrice = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+            // Generate random VA number (format: 1234567890123456)
+            const vaNumber = '70012' + Math.floor(Math.random() * 1000000000000).toString().padStart(11, '0');
+            document.getElementById('vaNumber').textContent = vaNumber;
+            document.getElementById('vaAmount').textContent = formatCurrency(totalPrice);
+        }
+
+        // Select E-Wallet (global untuk onclick)
+        window.selectEWallet = function(ewallet) {
+            selectedEWallet = ewallet;
+            
+            // Update UI - remove all selections
+            document.querySelectorAll('.ewallet-option').forEach(btn => {
+                btn.classList.remove('border-blue-500', 'border-green-500', 'border-blue-400', 'border-red-500', 'bg-blue-50', 'bg-green-50', 'bg-red-50');
+                btn.classList.add('border-gray-200');
+            });
+
+            // Highlight selected e-wallet
+            const selectedBtn = document.querySelector(`[data-ewallet="${ewallet}"]`);
+            const colors = {
+                'gopay': { border: 'border-green-500', bg: 'bg-green-50' },
+                'ovo': { border: 'border-blue-500', bg: 'bg-blue-50' },
+                'dana': { border: 'border-blue-400', bg: 'bg-blue-50' },
+                'linkaja': { border: 'border-red-500', bg: 'bg-red-50' }
+            };
+            selectedBtn.classList.remove('border-gray-200');
+            selectedBtn.classList.add(colors[ewallet].border, colors[ewallet].bg);
+
+            // Show payment info
+            const ewalletNames = {
+                'gopay': 'GoPay',
+                'ovo': 'OVO',
+                'dana': 'DANA',
+                'linkaja': 'LinkAja'
+            };
+            document.getElementById('selectedEWallet').textContent = ewalletNames[ewallet];
+            document.getElementById('selectedEWalletName').textContent = ewalletNames[ewallet];
+            document.getElementById('ewalletPaymentInfo').classList.remove('hidden');
+            
+            // Show paid button
+            document.getElementById('paidBtn').classList.remove('hidden');
+            
+            // Start payment checking untuk E-Wallet
+            startPaymentChecking('ewallet');
+        }
+
+        // Update order status to paid
+        async function markAsPaid() {
+            // Clear payment checking jika masih berjalan
+            clearPaymentChecking();
+            
+            if (!currentOrderId) {
+                alert('ID pesanan tidak ditemukan!');
+                return;
+            }
+
+            // Jika menggunakan demo mode atau Firebase tidak tersedia
+            if (useDemoMode || !db) {
+                console.log('Demo Order Paid:', currentOrderId);
+                
+                // Close payment modal
+                document.getElementById('paymentModal').classList.add('hidden');
+                
+                // Clear cart
+                cart = [];
+                updateCartUI();
+                
+                // Show success message
+                document.getElementById('successModal').classList.remove('hidden');
+                return;
+            }
+
+            try {
+                await db.collection('orders').doc(currentOrderId).update({
+                    status: 'paid',
+                    paidAt: firebase.firestore.FieldValue.serverTimestamp()
+                });
+
+                // Close payment modal
+                document.getElementById('paymentModal').classList.add('hidden');
+                
+                // Clear cart
+                cart = [];
+                updateCartUI();
+                
+                // Show success message
+                document.getElementById('successModal').classList.remove('hidden');
+                
+            } catch (error) {
+                console.error('Error updating order:', error);
+                alert('Gagal memperbarui status pesanan. Silakan coba lagi.');
+            }
+        }
+
+        // Event Listeners
+        document.getElementById('cartBtn').addEventListener('click', () => {
+            document.getElementById('cartModal').classList.remove('hidden');
+        });
+
+        document.getElementById('closeCartBtn').addEventListener('click', () => {
+            document.getElementById('cartModal').classList.add('hidden');
+        });
+
+        document.getElementById('orderBtn').addEventListener('click', saveOrder);
+
+        document.getElementById('paidBtn').addEventListener('click', markAsPaid);
+
+        document.getElementById('cancelPaymentBtn').addEventListener('click', () => {
+            clearPaymentChecking(); // Clear payment checking saat batal
+            document.getElementById('paymentModal').classList.add('hidden');
+        });
+
+        document.getElementById('closeSuccessBtn').addEventListener('click', () => {
+            document.getElementById('successModal').classList.add('hidden');
+        });
+
+        // Close modals when clicking outside
+        document.getElementById('cartModal').addEventListener('click', (e) => {
+            if (e.target.id === 'cartModal') {
+                document.getElementById('cartModal').classList.add('hidden');
+            }
+        });
+
+        document.getElementById('paymentModal').addEventListener('click', (e) => {
+            if (e.target.id === 'paymentModal') {
+                clearPaymentChecking(); // Clear payment checking saat modal ditutup
+                document.getElementById('paymentModal').classList.add('hidden');
+            }
+        });
+
+        // Initialize app
+        getTableNumber();
+        loadMenu();
+    </script>
+</body>
+</html>
